@@ -72,15 +72,21 @@ struct Tree_def {
 
 typedef struct delete_parser_tree {
     char * comp ;
+    char * table ;
+    char ** table_cols ;
+    char ** delete_values ;
     char * as ;
     struct delete_parser_tree ** children ;
     tree * sub ;
     int num ;
+    int table_col_num ;
+    int delete_val_num ;
     int line ;
     int col ;
 } dtree ;
 
 dtree* createNodeDelete( char* comp ) ;
+dtree* expression_delete(char ***buf, dtree *node, int i, int j, int end_row, int end_col) ;
 dtree* delete_parser() ;
 
 static inline Tree_def* make_leaf(char* value , int row , int col ) {
