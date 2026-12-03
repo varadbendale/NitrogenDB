@@ -368,7 +368,9 @@ toast_table_file_header *get_toast_table_file_header(const char *table) {
     FILE *file = fopen(path, "rb") ;
     toast_table_file_header *ans = calloc(1, sizeof(toast_table_file_header));
     if (ans == NULL) {
-        if (file != NULL) fclose(file) ;
+        if (file != NULL) {
+            fclose(file) ;
+        }
         return NULL ;
     }
     if (file == NULL) {
