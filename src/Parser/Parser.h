@@ -86,8 +86,19 @@ typedef struct delete_parser_tree {
 } dtree ;
 
 dtree* createNodeDelete( char* comp ) ;
-dtree* expression_delete(char ***buf, dtree *node, int i, int j, int end_row, int end_col) ;
 dtree* delete_parser() ;
+
+typedef struct update_parser_tree {
+    char * comp ;
+    char * table ;
+    char ** update_values ;
+    struct update_parser_tree ** children ;
+    int num ;
+    int update_val_num ;
+} utree ;
+
+utree* createNodeUpdate( char* comp ) ;
+utree* update_parser() ;
 
 static inline Tree_def* make_leaf(char* value , int row , int col ) {
     Tree_def* n = calloc(1, sizeof(Tree_def));   
