@@ -127,11 +127,34 @@ static void upper_if_keyword(char *s) {
         }
 }
 
+
 static char **tokenize_line(const char *buf) {
     char **temp = malloc(300 * sizeof(char *));
     char te[4096];
     int j = 0, m = 0, len = strlen(buf);
     for (int k = 0; k < len; k++) {
+        if (buf[k] == '\'') {
+            if (j > 0) { te[j] = '\0'; temp[m] = strdup(te); upper_if_keyword(temp[m++]); j = 0; }
+            te[j++] = '\'';
+            k++;
+            while (k < len) {
+                if (buf[k] == '\'') {
+                    if (k + 1 < len && buf[k + 1] == '\'') {   /* '' inside a string */
+                        if (j < 4092) { te[j++] = '\''; te[j++] = '\''; }
+                        k += 2;
+                        continue;
+                    }
+                    break;                                      /* closing quote */
+                }
+                if (j < 4092) te[j++] = buf[k];
+                k++;
+            }
+            te[j++] = '\'';
+            te[j] = '\0';
+            temp[m++] = strdup(te);     /* not upper-cased: it is a string literal */
+            j = 0;
+            continue;
+        }
         if (isspace((unsigned char)buf[k])) {
             if (j > 0) { te[j] = '\0'; temp[m] = strdup(te); upper_if_keyword(temp[m++]); j = 0; }
             continue;
