@@ -1,3 +1,4 @@
+#include "Storage_engine/storage_engine.h"
 char marker_for_column(column_info *col) {
     if (col->col_type == INT || col->col_type == BIGINT || col->col_type == SMALLINT || col->col_type == TINYINT) {
         return integer_num[0];
@@ -128,7 +129,7 @@ int FSM_delete(int page_num, int slot_num, table_info *table ) {
         i++ ; 
     }
 
-
+    memset(pg->data + pg->slot[slot_num].offset, 0, pg->slot[slot_num].size);
     pg->header.dead_slots[slot_num / 8] = pg->header.dead_slots[slot_num / 8] &  ~(1 << bit_pos) ;
     pg->header.free_size = pg->header.free_size + pg->slot[slot_num].size ;
 
