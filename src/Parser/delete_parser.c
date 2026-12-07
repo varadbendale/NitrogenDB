@@ -259,3 +259,8 @@ dtree * delete_parser(){
     return start ;
 
 }
+
+
+void free_dtree(dtree *node) {
+    (void)node;
+}
