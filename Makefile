@@ -15,15 +15,17 @@ CFLAGS  := -std=gnu11 -O0 -g -pthread -MMD -MP $(INCLUDES)
 LDFLAGS := $(if $(BREW),-L$(BREW)/lib)
 LDLIBS  := -lraylib -framework IOKit -framework Cocoa -framework OpenGL
 
-# All sources. Insert_pager.c (capital I) is a duplicate of insert_pager.c, so it is skipped.
 SRCS := src/main.c \
         src/Parser/Create_parser.c \
         src/Parser/insert_parser.c \
+        src/Parser/delete_parser.c \
         src/Storage_engine/b+trees.c \
         src/Storage_engine/buffer.c \
         src/Storage_engine/Header_page.c \
         src/Storage_engine/Insert_pager.c \
         src/Storage_engine/insert_parser_execute.c \
+        src/Storage_engine/delete_pager.c \
+        src/Storage_engine/delete_parser_execute.c \
         src/Storage_engine/Page_Manager.c \
         src/Storage_engine/wal.c
 OBJS := $(patsubst src/%.c,$(BUILD)/%.o,$(SRCS))
