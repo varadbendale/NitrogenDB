@@ -210,6 +210,26 @@ static void add_line(const char *s) {
 
 extern char insert_message[200];
 
+/* Provided by the parser / delete modules. Adjust if your names differ. */
+extern dtree *delete_parser(void);
+extern int    struct_for_delete(dtree *tree);   /* returns rows deleted */
+extern void   free_dtree(dtree *node);
+
+/* Provided by the update parser / update module. */
+extern utree *update_parser(void);
+extern int    struct_for_update(utree *tree);   /* returns rows updated */
+
+static void free_utree(utree *node) {
+    if (node == NULL) return;
+    for (int i = 0; i < node->num; i++) free_utree(node->children[i]);
+    for (int i = 0; i < node->update_val_num; i++) free(node->update_values[i]);
+    free(node->update_values);
+    free(node->children);
+    free(node->table);
+    free(node->comp);
+    free(node);
+}
+
 static void run_query(void) {
     char ***rows = build_rows();
     if (rows[0][0] == NULL) { free_rows(rows); return; }
@@ -217,7 +237,7 @@ static void run_query(void) {
     if (strcmp(rows[0][0], "CREATE") == 0) {
         if (rows[0][1] && rows[0][2] && access(rows[0][2], F_OK) == 0) {
             out("Table already exists");
-        } 
+        }
         else {
             proper_data.query = rows;
             main_create_parser(&pg);
@@ -232,12 +252,38 @@ static void run_query(void) {
         if (t == NULL) out("Insert syntax error");
         else {
             struct_for_insert(t);
-            read_pagezero(&pg, t->table );
+            read_pagezero(&pg, t->table);
             out("%s", insert_message);
         }
     }
+
+    else if (strcmp(rows[0][0], "DELETE") == 0) {
+        proper_data.query = rows;
+        dtree *t = delete_parser();
+        if (t == NULL) out("Delete syntax error");
+        else {
+            int n = struct_for_delete(t);
+            read_pagezero(&pg, t->table);
+            buffer_pool_flush();   /* make the dead-slot changes hit disk */
+            out("Deleted %d row(s)", n);
+            free_dtree(t);
+        }
+    }
+
+    else if (strcmp(rows[0][0], "UPDATE") == 0) {
+        proper_data.query = rows;
+        utree *t = update_parser();
+        if (t == NULL) out("Update syntax error");
+        else {
+            int n = struct_for_update(t);
+            read_pagezero(&pg, t->table);
+            buffer_pool_flush();
+            out("Updated %d row(s)", n);
+            free_utree(t);
+        }
+    }
+
     else if (strcmp(rows[0][0], "SELECT") == 0) out("SELECT not connected yet");
-    else if (strcmp(rows[0][0], "DELETE") == 0) out("DELETE not connected yet");
     else out("Unknown command: %s", rows[0][0]);
 
     free_rows(rows);
