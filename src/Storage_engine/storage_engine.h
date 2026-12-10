@@ -27,6 +27,7 @@
 #define toast_filename "toast_data"
 
 extern int number_of_pages;
+extern int skip_insert_wal;
 
 #define PAGE_SIZE 4096
 #define INVALID_PAGE_ID 0xFFFFFFFFu
@@ -257,6 +258,7 @@ void buffer_pool_flush(void);
 void init_page_counter(void);
 
 internal_node *get_root(char *table);
+int search_in_bptree(internal_node * use_temp , int pk , int * page_id , int * slot_num) ; 
 void tree_func_for_insert(internal_node *node, int pk, char *data, int page_id, int offset, int slot_num);
 
 #include "buffer.h"

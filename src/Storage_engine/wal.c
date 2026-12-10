@@ -1,6 +1,8 @@
 #include "wal.h"
 req_data *dat;
 
+
+
 int wal_folder(const char *path) {
     if (mkdir(path, 0755) == 0) {
         return 0;
@@ -361,128 +363,129 @@ void delete_wal(int transaction_id , int page_id , int offset , char *data ){
 }
 
 
-// void update_wal(int transaction_id , int page_id , int offset , char *prev_data , int prev_len , char *updated_data , int updated_len ){
-//     if (transaction_id < 0) {              
-//         return ;
-//     }
-//     int len = prev_len ;
-//     if (updated_len > prev_len ){
-//         len = updated_len ;
-//     }
-//     int prev_putted = 0 ;
-//     int updated_putted = 0 ;
-//     records_struct record ;
-//     int declration = 2 ;
-//     int slot = -1 ;
-//     int retries = 0 ; 
-//     for (int i = 0 ; i < 256 ; i++){
-//         if (dat->running_transaction[i] == transaction_id){
-//             slot = i ;
-//             break ;
-//         }
-//     }
-//     if (slot == -1){
-//         return ;
-//     }
-//     int prev_lsn = dat->running_last_lsn[slot] ;
-//     long long prev_file_offset = dat->previous_offset[slot] ; 
-//     size_t upd_hdr = offsetof(records_struct, record_value.update.data) ;   // CHANGED
-//     int record_size = upd_hdr + 2 * max_size_for_data ;  
+void update_wal(int transaction_id , int page_id , int offset , char *prev_data , int prev_len , char *updated_data , int updated_len , char * table){
+    if (transaction_id < 0) {              
+        return ;
+    }
+    int len = prev_len ;
+    if (updated_len > prev_len ){
+        len = updated_len ;
+    }
+    int prev_putted = 0 ;
+    int updated_putted = 0 ;
+    records_struct record ;
+    int declration = 2 ;
+    int slot = -1 ;
+    int retries = 0 ; 
+    for (int i = 0 ; i < 256 ; i++){
+        if (dat->running_transaction[i] == transaction_id){
+            slot = i ;
+            break ;
+        }
+    }
+    if (slot == -1){
+        return ;
+    }
+    int prev_lsn = dat->running_last_lsn[slot] ;
+    long long prev_file_offset = dat->previous_offset[slot] ; 
+    size_t update_header = offsetof(records_struct, record_value.update.data) ;   
+    int record_size = update_header + 2 * max_size_for_data ;  
 
-//     while ( len > 0 ){
-//         int seg_num = dat->current_segment ;
-//         int file_num ;
+    while ( len > 0 ){
+        int seg_num = dat->current_segment ;
+        int file_num ;
 
-//         file_num = create_segment_file(seg_num) ;
-//         if (file_num == -1  ){
-//             return  ;
-//         }
-//         segment_struct seg_str ;
-//         int size_of_the_thing = pread(file_num, &seg_str, sizeof seg_str, 0);
-//         if (size_of_the_thing != sizeof(seg_str) ){
-//             default_segment(&seg_str , seg_num ) ;
-//             seg_str.first_lsn = dat->lsn_num ;
-//         }
+        file_num = create_segment_file(seg_num) ;
+        if (file_num == -1  ){
+            return  ;
+        }
+        segment_struct seg_str ;
+        int size_of_the_thing = pread(file_num, &seg_str, sizeof seg_str, 0);
+        if (size_of_the_thing != sizeof(seg_str) ){
+            default_segment(&seg_str , seg_num ) ;
+            seg_str.first_lsn = dat->lsn_num ;
+        }
 
-//         if (default_segment_size - seg_str.size < record_size){
-//             close(file_num) ;
-//             int next_seg_num = (seg_num + 1) % 256 ;
-//             if (dat->last_lsn_in_segment[next_seg_num] >= dat->the_farthest_lsn_required){
-//                 retries++ ;                  
-//                 if (retries > 3) {    
-//                     return ;
-//                 }
-//                 checkpoint() ;
-//                 return ;
-//             }
-//             dat->current_segment = next_seg_num ;
-//             seg_num = next_seg_num  ;
-//             file_num = create_segment_file(seg_num) ;
-//             if (file_num == -1){
-//                 return ;
-//             }
-//             ftruncate(file_num , 0) ; 
-//             default_segment(&seg_str , seg_num) ;
-//             seg_str.seq = ++dat->seq ;
-//             seg_str.first_lsn = dat->lsn_num ;
-//             seg_str.records_offset = 0 ;
-//             dat->offset[seg_num] = seg_str.size ;
-//         }
-//         seg_str.status = 1 ;
+        if (default_segment_size - seg_str.size < record_size){
+            close(file_num) ;
+            int next_seg_num = (seg_num + 1) % 256 ;
+            if (dat->last_lsn_in_segment[next_seg_num] >= dat->the_farthest_lsn_required){
+                retries++ ;                  
+                if (retries > 3) {    
+                    return ;
+                }
+                checkpoint() ;
+                return ;
+            }
+            dat->current_segment = next_seg_num ;
+            seg_num = next_seg_num  ;
+            file_num = create_segment_file(seg_num) ;
+            if (file_num == -1){
+                return ;
+            }
+            ftruncate(file_num , 0) ; 
+            default_segment(&seg_str , seg_num) ;
+            seg_str.seq = ++dat->seq ;
+            seg_str.first_lsn = dat->lsn_num ;
+            seg_str.records_offset = 0 ;
+            dat->offset[seg_num] = seg_str.size ;
+        }
+        seg_str.status = 1 ;
 
-//         int step = max_size_for_data ;
-//         if (len < max_size_for_data){
-//             step = len ;
-//         }
-//         int prev_chunk = prev_len - prev_putted ;
-//         if (prev_chunk > step){
-//             prev_chunk = step ;
-//         }
-//         int updated_chunk = updated_len - updated_putted ;
-//         if (updated_chunk > step){
-//             updated_chunk = step ;
-//         }
-//         int data_we_put = upd_hdr + prev_chunk + updated_chunk ;
-//         default_record( &record , 3 ) ;
-//         record.header.transaction = transaction_id ;
-//         memcpy(record.record_value.update.data , prev_data + prev_putted , prev_chunk );
-//         memcpy(record.record_value.update.data + prev_chunk , updated_data + updated_putted , updated_chunk );
-//         prev_putted = prev_putted + prev_chunk ;
-//         updated_putted = updated_putted + updated_chunk ;
-//         record.header.lenght = prev_chunk + updated_chunk ;
-//         record.record_value.update.offset = offset ;
-//         record.record_value.update.page_id = page_id ;
-//         record.record_value.update.prev_lenght = prev_chunk ;
-//         record.record_value.update.updated_lenght = updated_chunk ;
-//         record.header.prev = prev_lsn ;
-//         record.header.prev_offset = prev_file_offset ;
-//         record.crc = crc32c((char *)&record , 4 , data_we_put - 4);
-//         prev_lsn = record.header.lsn ;
-//         int record_off = seg_str.size ;
-//         declration = write_record(file_num , record_off , &record , data_we_put ) ;  
-//         if (declration == -1  ){
-//             close(file_num) ;
-//             return  ;
-//         }
-//         fsync(file_num) ; 
-//         seg_str.size = seg_str.size + data_we_put ;
-//         dat->offset[seg_num] = seg_str.size ;
-//         dat->last_lsn_in_segment[seg_num] = record.header.lsn ;
-//         prev_file_offset = (long long)seg_num * default_segment_size + record_off ; 
-//         dat->previous_offset[slot] = prev_file_offset ; 
-//         if (dat->running_first_lsn[slot] == -1) dat->running_first_lsn[slot] = record.header.lsn ;
-//         dat->running_last_lsn[slot] = record.header.lsn ;
-//         declration = write_header(file_num , seg_str ) ;
-//         if ( declration == -1 ){
-//             close(file_num) ;
-//             return  ;
-//         }
-//         len = len - step ;
-//         fsync(file_num) ;
-//         close(file_num) ;
-//     }
-//     return ;
-// }
+        int step = max_size_for_data ;
+        if (len < max_size_for_data){
+            step = len ;
+        }
+        int prev_chunk = prev_len - prev_putted ;
+        if (prev_chunk > step){
+            prev_chunk = step ;
+        }
+        int updated_chunk = updated_len - updated_putted ;
+        if (updated_chunk > step){
+            updated_chunk = step ;
+        }
+        int data_we_put = update_header + prev_chunk + updated_chunk ;
+        default_record( &record , 3 ) ;
+        strncpy(record.table_name, table, sizeof(record.table_name) - 1);
+        record.header.transaction = transaction_id ;
+        memcpy(record.record_value.update.data , prev_data + prev_putted , prev_chunk );
+        memcpy(record.record_value.update.data + prev_chunk , updated_data + updated_putted , updated_chunk );
+        prev_putted = prev_putted + prev_chunk ;
+        updated_putted = updated_putted + updated_chunk ;
+        record.header.lenght = prev_chunk + updated_chunk ;
+        record.record_value.update.offset = offset ;
+        record.record_value.update.page_id = page_id ;
+        record.record_value.update.prev_lenght = prev_chunk ;
+        record.record_value.update.updated_lenght = updated_chunk ;
+        record.header.prev = prev_lsn ;
+        record.header.prev_offset = prev_file_offset ;
+        record.crc = crc32c((char *)&record , 4 , data_we_put - 4);
+        prev_lsn = record.header.lsn ;
+        int record_off = seg_str.size ;
+        declration = write_record(file_num , record_off , &record , data_we_put ) ;  
+        if (declration == -1  ){
+            close(file_num) ;
+            return  ;
+        }
+        fsync(file_num) ; 
+        seg_str.size = seg_str.size + data_we_put ;
+        dat->offset[seg_num] = seg_str.size ;
+        dat->last_lsn_in_segment[seg_num] = record.header.lsn ;
+        prev_file_offset = (long long)seg_num * default_segment_size + record_off ; 
+        dat->previous_offset[slot] = prev_file_offset ; 
+        if (dat->running_first_lsn[slot] == -1) dat->running_first_lsn[slot] = record.header.lsn ;
+        dat->running_last_lsn[slot] = record.header.lsn ;
+        declration = write_header(file_num , seg_str ) ;
+        if ( declration == -1 ){
+            close(file_num) ;
+            return  ;
+        }
+        len = len - step ;
+        fsync(file_num) ;
+        close(file_num) ;
+    }
+    return ;
+}
 
 // void commit( int commit_the_transaction_id ){
 //     int which_one = -1 ; 
@@ -631,10 +634,8 @@ void delete_wal(int transaction_id , int page_id , int offset , char *data ){
 //             dat->offset[seg_num] = seg_str.size ;
 //         }
 //         seg_str.status = 1 ; 
-
 //         int file_seg_num ; 
 //         int offset_of_the_file ;
-
 //         if (first == 1 ){
 //             file_seg_num = offset_of_the_prev / default_segment_size  ;
 //             offset_of_the_file = offset_of_the_prev % default_segment_size  ;
@@ -655,7 +656,6 @@ void delete_wal(int transaction_id , int page_id , int offset , char *data ){
 //             pread(temp_file_num , &record , records_sturct_size + record.header.lenght , offset_of_the_file) ;
 //             close(temp_file_num) ;
 //         }
-
 //         if (record.header.is_clr == 1 ){
 //             close(file_num) ;
 //             first = 1 ; 
@@ -663,7 +663,6 @@ void delete_wal(int transaction_id , int page_id , int offset , char *data ){
 //             offset_of_the_prev = record.header.undo_next_offset ; 
 //             continue ;
 //         }
-
 //         if (record.header.type == 1 ){
 //             int step = record.insert.lenght ;
 //             put_struct.header.type = 8 ; 

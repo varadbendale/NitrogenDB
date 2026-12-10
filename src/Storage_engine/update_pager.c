@@ -1,7 +1,3 @@
-
-
-
-
 void fsm_update(page *pg , char * update_data , int slot_num ){
     int req_space = sizeof(update_data) - pg->slot[slot_num].size ; 
     FILE *file = fopen("normal_file", "r+b");

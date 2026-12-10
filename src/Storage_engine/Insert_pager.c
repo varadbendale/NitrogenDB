@@ -184,6 +184,7 @@ pagezero *get_pagezero(char *table) {
 }
 
 
+int skip_insert_wal = 0;
 
 int FSM_insert (char *insert_data, int page_num , int offset, table_info *table  ) {
     page *pg ;
@@ -351,11 +352,14 @@ int FSM_insert (char *insert_data, int page_num , int offset, table_info *table 
         memcpy(bp->frames[fr], pg, PAGE_SIZE) ;
         free(pg) ;
     }
-    int transaction_num = begin_transaction();
-    if (transaction_num != -1){
-        insert_wal(transaction_num, pnum, 0, buf , table->table_name);
-        end_transaction(transaction_num);
+    if (skip_insert_wal == 1 ){
+        int transaction_num = begin_transaction();
+        if (transaction_num != -1){
+            insert_wal(transaction_num, pnum, 0, buf , table->table_name);
+            end_transaction(transaction_num);
+        }
     }
+
     tree_func_for_insert(get_root(table->table_name), (int)primary_key, buf, pnum, pnum * PAGE_SIZE, slot_used);
     not_in_use_get_out(1, fr, bp);
     return pnum ;
