@@ -30,6 +30,39 @@ internal_node *get_root(char *table) {
     return new_entry->root;
 }
 
+void update_list(char *table_name , internal_node *root){
+    root_entry * iterator = root_list
+    while ( iterator != NULL ){
+        if ( strcmp(iterator->table , table_name) == 0 ){
+            iterator->root = root ; 
+            return  ; 
+        }
+    }
+}
+
+int search_in_bptree(internal_node * use_temp , int pk , int * page_id , int * slot_num){
+    while (use_temp != NULL && use_temp->leaf != true ){
+        int low = 0 ; 
+        int high = use_temp->num_of_leaf - 1 ;
+        while ( low <= high ){
+            int mid = (low + high ) / 2 ; 
+            if (pk > use_temp->primary_key[mid] ){
+                low = mid + 1 ; 
+            }
+            else if (pk ==  use_temp->primary_key[mid]  ){
+                *page_id = use_temp->data[mid].page_id;
+                *slot_num = use_temp->data[mid].slot_num;
+                return  0 ; 
+            }
+            else {
+                high = mid - 1 ; 
+            }
+        }
+        use_temp = use_temp->children[low] ; 
+    }
+    return -1 ; 
+}
+
 
 void tree_func_for_insert(internal_node * node  , int pk , char * data , int page_id , int offset , int slot_num ){
     internal_node * stack[32] ; 
@@ -184,9 +217,8 @@ void tree_func_for_insert(internal_node * node  , int pk , char * data , int pag
             }
             where_to_add->children[index_thing] = tempo ;
             where_to_add->num_of_children++ ;
-
+            
             if ( nadda->leaf == false ){
-                tempacola = nadda->num_of_children / 2 ; 
                 for_the_temp = 0 ; 
                 for (int o = tempacola + 1 ; o < nadda->num_of_children ; o++ ){
                     tempo->children[for_the_temp] = nadda->children[o] ; 
@@ -208,7 +240,6 @@ void tree_func_for_insert(internal_node * node  , int pk , char * data , int pag
 
                 kalos++  ; 
             }
-
 
             else {
                 tempacola = nadda->num_of_data_pushed / 2 ; 
@@ -272,7 +303,7 @@ int validate_the_tree_data(internal_node *  root){
         root = root->children[0] ;
     }
     int check = -1 ; 
-    while ( root->next != NULL ){
+    while ( root != NULL ){
         int i = 0 ; 
         while(i < root->num_of_leaf ){
             if (root->primary_key[i]  <=  check  ){
@@ -351,7 +382,7 @@ void the_correct_representative(internal_node ** stack , int * pos , int depth )
 }
 
 void termination_child(internal_node * node , int term ){
-    int remove_key  ; 
+    int remove_key  = 0  ; 
     if (term > 0 ){
         remove_key = term -1 ; 
     } 
@@ -381,8 +412,8 @@ internal_node * delete_the_thing(internal_node * node , int key ){
     int second_pos[32] ; 
     int k = 0 ; 
     temp_stack[k++] = node ; 
-    int first_counter ; 
-    int second_counter ; 
+    int first_counter  = 0 ; 
+    int second_counter = 0  ; 
     internal_node * next_temp_stack[32] ; 
     int temp_counter = 0 ; 
     int first_alrm = -1 ;
@@ -393,7 +424,7 @@ internal_node * delete_the_thing(internal_node * node , int key ){
         int high = temp->num_of_leaf -1  ; 
         while (low <= high ){
             int mid = (low + high ) / 2 ; 
-            if (key <=  temp->primary_key[mid] ){
+            if (key < temp->primary_key[mid] ){
                 high  = mid - 1 ; 
             }
             else { 
@@ -419,7 +450,7 @@ internal_node * delete_the_thing(internal_node * node , int key ){
     int high = num ; 
     while ( low <= high ){
         int mid = ( low + high ) / 2 ; 
-        if (key == temp->data[mid].page_id ){
+        if (key == temp->primary_key[mid] ){
             temp->num_of_data_pushed-- ; 
             happen_or_no = 1 ; 
             temp->num_of_leaf-- ;
@@ -431,7 +462,7 @@ internal_node * delete_the_thing(internal_node * node , int key ){
             temp->primary_key[num] = -1 ; 
             break ;
         }
-        else if (key < temp->data[mid].page_id  ){
+        else if (key < temp->primary_key[mid]  ){
             high = mid -1 ; 
         }
         else {
@@ -509,7 +540,7 @@ internal_node * delete_the_thing(internal_node * node , int key ){
             second_counter = first_counter - 1 ; 
         }
         else { 
-            int next_one_pk = the_next_one->data[0].page_id ; 
+            int next_one_pk = the_next_one->primary_key[0]  ; 
             temp_counter = 0 ; 
             internal_node * the_next_temp = node ;
             k = 0 ;
@@ -690,11 +721,14 @@ internal_node * delete_the_thing(internal_node * node , int key ){
         }
     }
     while (node->leaf != true && node->num_of_children == 1 ){
-        internal_node * the_old_root = node ;
-        node = node->children[0] ;
-        release_page(the_old_root) ;
-        free(the_old_root) ;
+        internal_node * the_child = node->children[0] ;
+        memcpy(node , the_child , sizeof(internal_node)) ;
+        release_page(the_child) ;
+        free(the_child) ;
     }
 
     return node ;
 }
+
+
+
