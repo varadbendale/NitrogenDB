@@ -14,4 +14,6 @@ typedef struct root_entry {
 
 static root_entry *root_list = NULL;
 
+internal_node * delete_the_thing(internal_node * node , int key );
+
 #endif

@@ -1,5 +1,6 @@
 #include "Parser/Parser.h"
 #include "Storage_engine/storage_engine.h"
+#include "Storage_engine/b+trees.h"
 
 int struct_for_update(utree * tree ){
     if ( tree == NULL ){
@@ -66,7 +67,7 @@ int struct_for_update(utree * tree ){
         int primary_key  = atoi(updated_data[primary_key_where]) ; 
         int page_num = -1 ; 
         int slot_num = -1 ; 
-        if ( tree_search(get_root(table->table_name), primary_key, &page_num, &slot_num) == 0 ){
+        if ( search_in_bptree(get_root(table->table_name), primary_key, &page_num, &slot_num) == 0 ){
             char * delete_data = NULL ; 
             int delete_len = 0 ; 
             int frame = insert_page_in_frame(bp , page_num , table->table_name) ;
@@ -103,7 +104,7 @@ int struct_for_update(utree * tree ){
                         updated_rows++ ;
                         int update_page = -1 ; 
                         int update_slot = -1 ; 
-                        if ( tree_search(get_root(table->table_name) , primary_key , &update_page , &update_slot) == 0 ){
+                        if ( search_in_bptree(get_root(table->table_name) , primary_key , &update_page , &update_slot) == 0 ){
                             int update_frame = insert_page_in_frame(bp , update_page , table->table_name) ;
                             if (update_frame != -1 ){
                                 page *np = (page *)bp->frames[update_frame] ;

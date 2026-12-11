@@ -120,21 +120,25 @@ int struct_for_delete(dtree *tree) {
                 continue;
             }
 
-            int hit = -1, hit_offset = 0, hit_len = 0;
+            int hit = -1 ; 
+            int hit_offset = 0 ; 
+            int hit_len = 0 ;
+            int hit_pk = 0 ; 
             for (int k = 0; k < pg->header.num; k++) {
                 int bit = 7 - (k % 8);
                 if (((pg->header.dead_slots[k / 8] >> bit) & 1) == 0) {
-                    continue;
+                    continue ;
                 }
-                int len = pg->slot[k].size;
-                int offset = pg->slot[k].offset;
+                int len = pg->slot[k].size ;
+                int offset = pg->slot[k].offset ;
                 if (len <= 0) {
-                    continue;
+                    continue ;
                 }
                 if (row_matches(pg->data + offset, len, table, vals)) {
-                    hit = k;
-                    hit_offset = offset;
-                    hit_len = len;
+                    hit = k ;
+                    hit_offset = offset ;
+                    hit_len = len ;
+                    hit_pk = (int)pg->slot[k].pk ;  
                     break;
                 }
             }
@@ -158,6 +162,7 @@ int struct_for_delete(dtree *tree) {
                 for (int m = 0; m < table->num_columns; m++) {
                     if (table->columns[m].primary_key) {
                         remove_hash(tree->table, m, temp->delete_values[m]);
+                        update_list(tree->table, delete_the_thing(get_root(tree->table), hit_pk));
                     }
                 }
                 deleted = 1;
