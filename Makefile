@@ -19,6 +19,7 @@ SRCS := src/main.c \
         src/Parser/Create_parser.c \
         src/Parser/insert_parser.c \
         src/Parser/delete_parser.c \
+        src/Parser/update_parser.c \
         src/Storage_engine/b+trees.c \
         src/Storage_engine/buffer.c \
         src/Storage_engine/Header_page.c \
@@ -26,6 +27,7 @@ SRCS := src/main.c \
         src/Storage_engine/insert_parser_execute.c \
         src/Storage_engine/delete_pager.c \
         src/Storage_engine/delete_parser_execute.c \
+        src/Storage_engine/update_execute.c \
         src/Storage_engine/Page_Manager.c \
         src/Storage_engine/wal.c
 OBJS := $(patsubst src/%.c,$(BUILD)/%.o,$(SRCS))
