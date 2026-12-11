@@ -252,12 +252,15 @@ void start_the_wal(void);
 int begin_transaction(void);
 void end_transaction(int id);
 void insert_wal(int transaction_id, int page_id, int offset, char *data  , char * table_name);
+void update_wal(int transaction_id, int page_id, int offset, char *prev_data, int prev_len, char *updated_data, int updated_len, char *table);
 
 void buffer_pool_init(void);
 void buffer_pool_flush(void);
 void init_page_counter(void);
 
 internal_node *get_root(char *table);
+void update_list(char *table_name, internal_node *root);
+internal_node *delete_the_thing(internal_node *node, int key);
 int search_in_bptree(internal_node * use_temp , int pk , int * page_id , int * slot_num) ; 
 void tree_func_for_insert(internal_node *node, int pk, char *data, int page_id, int offset, int slot_num);
 
