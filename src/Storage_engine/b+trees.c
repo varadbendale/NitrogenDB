@@ -1,6 +1,7 @@
 #include <assert.h>
-#include "storage_engine.h"
-#include "b+trees.h"
+#include "Parser/Parser.h"
+#include "Storage_engine/storage_engine.h"
+#include "Storage_engine/b+trees.h"
 
 
 
@@ -31,12 +32,13 @@ internal_node *get_root(char *table) {
 }
 
 void update_list(char *table_name , internal_node *root){
-    root_entry * iterator = root_list
+    root_entry * iterator = root_list ; 
     while ( iterator != NULL ){
         if ( strcmp(iterator->table , table_name) == 0 ){
             iterator->root = root ; 
             return  ; 
         }
+        iterator = iterator->next ;
     }
 }
 
@@ -46,13 +48,8 @@ int search_in_bptree(internal_node * use_temp , int pk , int * page_id , int * s
         int high = use_temp->num_of_leaf - 1 ;
         while ( low <= high ){
             int mid = (low + high ) / 2 ; 
-            if (pk > use_temp->primary_key[mid] ){
+            if (pk >= use_temp->primary_key[mid] ){
                 low = mid + 1 ; 
-            }
-            else if (pk ==  use_temp->primary_key[mid]  ){
-                *page_id = use_temp->data[mid].page_id;
-                *slot_num = use_temp->data[mid].slot_num;
-                return  0 ; 
             }
             else {
                 high = mid - 1 ; 
@@ -60,8 +57,29 @@ int search_in_bptree(internal_node * use_temp , int pk , int * page_id , int * s
         }
         use_temp = use_temp->children[low] ; 
     }
+    if (use_temp == NULL ){
+        return -1 ; 
+    }
+    int low = 0 ; 
+    int  high = use_temp->num_of_leaf - 1 ;
+    while (low <= high){
+        int mid = (low + high) / 2;
+        if (pk == use_temp->primary_key[mid]){
+            *page_id  = use_temp->data[mid].page_id ; 
+            *slot_num = use_temp->data[mid].slot_num ; 
+            return 0;
+        }
+        else if (pk < use_temp->primary_key[mid]) {
+            high = mid - 1 ;
+        }
+        else { 
+            low = mid + 1 ;
+        }
+    }
     return -1 ; 
 }
+
+
 
 
 void tree_func_for_insert(internal_node * node  , int pk , char * data , int page_id , int offset , int slot_num ){
@@ -296,8 +314,6 @@ void tree_func_for_insert(internal_node * node  , int pk , char * data , int pag
 
 
 
-
-
 int validate_the_tree_data(internal_node *  root){
     while ( root->leaf != true ){
         root = root->children[0] ;
@@ -317,29 +333,44 @@ int validate_the_tree_data(internal_node *  root){
     return 0 ; 
 }
 
-int validate_the_tree_node ( internal_node * root  , int high , int low ){
-    for ( int i = 0 ; i < root->num_of_leaf ; i++ ){
-        if (root->primary_key[i] < high && root->primary_key[i] > low  ){
-            if (root->num_of_children > 0 ){
-                for ( int j = 0 ; j < root->num_of_children ; j++ ){
-                    if ( j == 0 ){
-                        validate_the_tree_node(root->children[i] ,  root->primary_key[i]  , low ) ; 
-                    }
-                    if (j == root->num_of_children  - 1 ){
-                        validate_the_tree_node(root->children[i] ,  high , root->primary_key[i]  ) ; 
-                    }
-                    else { 
-                        validate_the_tree_node(root->children[i]  , root->primary_key[i+ 1 ] , root->primary_key[i]  ) ; 
-                    }
-                }
-            }
+
+int validate_the_tree_node(internal_node *node, int high, int low){
+    for (int i = 0; i < node->num_of_leaf; i++){
+        int k = node->primary_key[i];
+        if (k < low || k >= high) {
+            return 1 ;
+        }
+        if (i > 0 && k <= node->primary_key[i-1]) {
+            return 1 ;
+        }
+    }
+    if (node->leaf) {
+        return 0 ;
+    }
+    if (node->num_of_children != node->num_of_leaf + 1) { 
+        return 1 ;
+    }
+
+    for (int j = 0; j < node->num_of_children; j++){
+        int lower = -1 ; 
+        int higher = -1 ; 
+        if ( j == 0 ){
+            lower = low  ; 
         }
         else { 
-            return 1 ; 
+            lower =  node->primary_key[j-1];
         }
-        
+        if ( j ==  node->num_of_children - 1 ){
+            higher = high  ; 
+        }
+        else { 
+            higher = node->primary_key[j]; 
+        }
+        if (validate_the_tree_node(node->children[j], higher , lower )){
+            return 1;
+        } 
     }
-    return 0 ; 
+    return 0;
 }
 
 int validate_the_tree(internal_node * root ){
@@ -431,7 +462,7 @@ internal_node * delete_the_thing(internal_node * node , int key ){
                 low = mid + 1 ; 
             }
         }
-        if (low < temp->num_of_leaf && temp->primary_key[low] == key){
+        if ( low > 0 && temp->primary_key[low - 1] == key ){
             if (first_alrm == -1 ){
                 first_alrm = temp_counter ; 
             } 
@@ -567,7 +598,7 @@ internal_node * delete_the_thing(internal_node * node , int key ){
             assert(next_temp_stack[second_counter] == the_next_one) ;
 
             if (the_next_one != NULL && the_next_one->num_of_data_pushed - 1 >= no_of_data / 2 ){
-                temp->primary_key[temp->num_of_leaf] = the_next_one->data[0].page_id ;  
+                temp->primary_key[temp->num_of_leaf] = the_next_one->primary_key[0] ; 
                 temp->data[temp->num_of_data_pushed] = the_next_one->data[0] ; 
                 temp->num_of_data_pushed++ ; 
                 temp->num_of_leaf++ ;
