@@ -1021,15 +1021,15 @@ void checkpoint(){
 }
 
 
-
 void recovery(){
     control_struct  control ; 
     memset(&control , 0 , sizeof(control_struct)) ;
     read_control(&control) ;
     int keep_track = 0 ;  
     int the_undo_list[256] ; 
-    int the_undo_list_of_segments[256]  ; 
+    long long the_undo_list_of_segments[256]  ; 
     memset(the_undo_list , -1 , sizeof(the_undo_list)) ; 
+    memset(the_undo_list_of_segments , -1 , sizeof(the_undo_list_of_segments)) ; 
     int redo_offset = -1 ; 
     int offset_of_the_file = -1  ; 
     int first = 0 ; 
@@ -1039,7 +1039,10 @@ void recovery(){
     int seg = control.checkpoint_segment ;    
     int rec_offset = 0 ;     
     int rec_seg = 0 ;  
-    for ( int i = control->redo_lsn ; i < dat->lsn_num   ; i++ ){
+    int need = records_sturct_size + 2 * max_size_for_data ;   
+
+    for ( int i = control.redo_lsn ; i < dat->lsn_num   ; i++ ){
+
         int just_in_case = 0 ; 
         default_record(&record , 10 ) ; 
         int temp_file_num = create_segment_file( seg ) ;
@@ -1049,11 +1052,10 @@ void recovery(){
         if (offset_of_the_file == -1 ){
             offset_of_the_file = sizeof(segment_struct) ;
             while ( offset_of_the_file < default_segment_size ){
-                int just_in_case = 0   ; 
-                int tempo = pread(file_num , &record , records_sturct_size , offset_of_the_file) ;       
+                int tempo = pread(temp_file_num , &record , records_sturct_size , offset_of_the_file) ;   
                 if (tempo == records_sturct_size ){
                     if (record.header.lsn == control.redo_lsn ){
-                        int inner_temp = pread(file_num , &record , records_sturct_size + record.header.lenght , offset_of_the_file) ;  
+                        int inner_temp = pread(temp_file_num , &record , records_sturct_size + record.header.lenght , offset_of_the_file) ; 
                         if (inner_temp != records_sturct_size + record.header.lenght  ){
                             record.header.lsn = -1 ;
                         }
@@ -1071,6 +1073,8 @@ void recovery(){
                 break ; 
             }
         }
+
+
         else { 
             int numes = pread(temp_file_num , &record , records_sturct_size , offset_of_the_file) ;
             if (numes != records_sturct_size){
@@ -1085,6 +1089,8 @@ void recovery(){
                 break ; 
             }
         }
+
+
         rec_offset = offset_of_the_file ; 
         rec_seg = seg ; 
         offset_of_the_file = offset_of_the_file + records_sturct_size + record.header.lenght ; 
@@ -1096,9 +1102,43 @@ void recovery(){
         }
         close(temp_file_num) ;   
 
-        if (record.type == 1 || record.type == 7  ){
-            //insert stuff  ; 
+
+
+        if (record.type == 1) {
+            int page_id = record.record_value.insert.page_id;
+            int pk = record.record_value.insert.offset; 
+            int len = record.header.lenght;
+            if (len > 0 && len <= max_size_for_data) {
+                if (page_id > number_of_pages){
+                    number_of_pages = page_id ;
+                }
+
+                char blob[max_size_for_data + 1];
+                memcpy(blob, record.record_value.insert.inserted_data , len);
+                blob[len] = '\0';
+
+                int slot = -1;
+                int fr = insert_page_in_frame(bp , page_id , record.table_name);
+                if (fr != -1) {
+                    page *pg = (page *)bp->frames[fr];
+                    for (int s = 0; s < pg->header.num; s++) {
+                        if (((pg->header.dead_slots[s / 8] >> (7 - s % 8)) & 1) &&  pg->slot[s].pk == pk) {
+                            slot = s ;
+                            break ;
+                        }
+                    }
+                    not_in_use_get_out(0, fr, bp);
+                }
+
+                if (slot == -1){
+                    FSM_insert_blob(blob , (float)pk , page_id , record.table_name);
+                }
+                else  {  
+                    tree_func_for_insert( get_root(record.table_name) , pk , blob, page_id , page_id * PAGE_SIZE, slot);
+                }
+            }
         }
+
         else if (record.type == 2 || record.type == 8 ){
             // delete stuff. ; 
         }
@@ -1107,8 +1147,7 @@ void recovery(){
         }
         else if (record.type == 5 ){
             just_in_case = 1 ; 
-            the_undo_list[ keep_track % 256 ]  = -1  ; 
-            keep_track++ ; 
+            the_undo_list[ record.header.transaction % 256 ]  = -1  ; 
 
         }
         else if (record.type == 6 ){
@@ -1119,99 +1158,108 @@ void recovery(){
             the_undo_list[ record.header.transaction % 256 ] = -1 ;
         }
         if (just_in_case == 0 ){
-            the_undo_list[ keep_track % 256 ]  = record.header.lsn  ; 
-            keep_track++ ; 
+            the_undo_list[ record.header.transaction % 256 ]  = record.header.lsn  ; 
+            the_undo_list_of_segments[ record.header.transaction % 256 ] = (long long)rec_seg * default_segment_size + rec_offset ;  
         }
         
     }
-    int j = 0 ; 
+    int j = 0 ;
     while (j < 256 ){
         if (the_undo_list[j] != -1 ){
-            int slot = j ; 
-                int lsn = the_undo_list[j] ;   
-                int first = 1 ; 
-                int commited = 0 ; 
-                int offset_of_the_prev = the_undo_list_of_segments[j] ;   ; 
+            int slot = j ;
+                int lsn = the_undo_list[j] ;
+                int first = 1 ;
+                int commited = 0 ;
+                long long offset_of_the_prev = the_undo_list_of_segments[j] ;
+                dat->running_last_lsn[slot] = lsn ;
+                dat->previous_offset[slot] = offset_of_the_prev ;
                 while ( lsn != -1 ){
-                    int seg_num = dat->current_segment ; 
-                    int file_num ; 
-                    file_num = create_segment_file(seg_num) ; 
+                    memset(&put_struct , 0 , sizeof put_struct) ;
+                    put_struct.header.transaction = j ;
+                    int seg_num = dat->current_segment ;
+                    int file_num ;
+                    file_num = create_segment_file(seg_num) ;
                     if (file_num == -1  ){
-                        return  ; 
+                        return  ;
                     }
 
                     segment_struct seg_str ;
                     int size_of_the_thing = pread(file_num, &seg_str, sizeof seg_str, 0);
                     if (size_of_the_thing != sizeof(seg_str) ){
-                        default_segment(&seg_str , seg_num ) ; 
+                        default_segment(&seg_str , seg_num ) ;
                     }
-                    if (default_segment_size - seg_str.size < record_size){
+                    if (default_segment_size - seg_str.size < need){
                         close(file_num) ;
                         int next_seg_num = (seg_num + 1) % 256 ;
                         if (dat->last_lsn_in_segment[next_seg_num] >= dat->the_farthest_lsn_required){
                             checkpoint() ;
-                            return ;            
+                            return ;
                         }
-                        dat->current_segment = next_seg_num ; 
+                        dat->current_segment = next_seg_num ;
                         seg_num = next_seg_num  ;
                         file_num = create_segment_file(seg_num) ;
                         if (file_num == -1){
                             return ;
                         }
-                        default_segment(&seg_str , seg_num) ; 
-                        dat->seq++ ; 
-                        seg_str.seq = dat->seq ; 
-                        seg_str.first_lsn = dat->lsn_num ; 
+                        default_segment(&seg_str , seg_num) ;
+                        dat->seq++ ;
+                        seg_str.seq = dat->seq ;
+                        seg_str.first_lsn = dat->lsn_num ;
                         seg_str.records_offset = 0 ;
                         dat->offset[seg_num] = seg_str.size ;
                     }
-                    seg_str.status = 1 ; 
+                    seg_str.status = 1 ;
 
-                    int file_seg_num ; 
+                    int file_seg_num ;
                     int offset_of_the_file ;
 
                     if (first == 1 ){
-                        file_seg_num = offset_of_the_prev / 4096  ; 
-                        offset_of_the_file = offset_of_the_prev % 4096  ; 
-                        default_record( &record , 4) ; 
+                        file_seg_num = offset_of_the_prev / default_segment_size  ;
+                        offset_of_the_file = offset_of_the_prev % default_segment_size  ;
+                        default_record( &record , 4) ;
                         int temp_file_num = create_segment_file(file_seg_num) ;
                         if (temp_file_num == -1){
                             record.header.lsn = -1 ;
-                            break ; 
+                            close(file_num) ;
+                            break ;
                         }
                         int numes = pread(temp_file_num , &record , records_sturct_size , offset_of_the_file) ;
                         if (numes != records_sturct_size){
                             record.header.lsn = -1 ;
                             close(temp_file_num) ;
-                            break ; 
+                            close(file_num) ;
+                            break ;
                         }
                         pread(temp_file_num , &record , records_sturct_size + record.header.lenght , offset_of_the_file) ;
                         close(temp_file_num) ;
                     }
+                    put_struct.header.transaction = record.header.transaction ;
 
                     if (record.header.is_clr == 1 ){
                         close(file_num) ;
-                        first = 1 ; 
-                        lsn = record.header.undo_next_lsn ; 
-                        offset_of_the_prev = record.header.undo_next_offset ; 
+                        first = 1 ;
+                        lsn = record.header.undo_next_lsn ;
+                        offset_of_the_prev = record.header.undo_next_offset ;
                         continue ;
                     }
 
                     if (record.header.type == 1 ){
-                        int step = record.insert.lenght ;
-                        put_struct.header.type = 8 ; 
-                        put_struct.type = 8 ; 
+
+                        int step = record.record_value.insert.lenght ;
+                        put_struct.header.type = 8 ;
+                        put_struct.type = 8 ;
                         put_struct.header.lenght = step ;
-                        put_struct.delete.page_id = record.insert.page_id ;
-                        put_struct.delete.offset = record.insert.offset ;
-                        put_struct.delete.lenght = step ;
-                        memcpy(put_struct.delete.deleted_data , record.insert.inserted_data , step );
+                        memcpy(put_struct.table_name , record.table_name , 64) ;
+                        put_struct.record_value.delete.page_id = record.record_value.insert.page_id ;
+                        put_struct.record_value.delete.offset = record.record_value.insert.offset ;
+                        put_struct.record_value.delete.lenght = step ;
+                        memcpy(put_struct.record_value.delete.deleted_data , record.record_value.insert.inserted_data , step );
                         int data_we_put = records_sturct_size + put_struct.header.lenght ;
                         put_struct.header.lsn = dat->lsn_num++ ;
                         put_struct.header.is_clr = 1 ;
-                        put_struct.header.undo_next_lsn = record.header.prev_lsn ; 
+                        put_struct.header.undo_next_lsn = record.header.prev_lsn ;
                         put_struct.header.undo_next_offset = record.header.prev_offset ;
-                        put_struct.header.prev_lsn = dat->running_last_lsn[slot] ; 
+                        put_struct.header.prev_lsn = dat->running_last_lsn[slot] ;
                         put_struct.header.prev_offset = dat->previous_offset[slot] ;
                         put_struct.crc = crc32c((char *)&put_struct , 4 , data_we_put - 4);
                         declration = write_record(file_num , seg_str.size , put_struct ) ;
@@ -1219,7 +1267,7 @@ void recovery(){
                             close(file_num) ;
                             return  ;
                         }
-                        dat->previous_offset[slot] = seg_str.size + seg_num * max_size_for_data ;
+                        dat->previous_offset[slot] = (long long)seg_num * default_segment_size + seg_str.size ;
                         seg_str.size = seg_str.size + data_we_put ;
                         dat->offset[seg_num] = seg_str.size ;
                         dat->last_lsn_in_segment[seg_num] = put_struct.header.lsn ;
@@ -1236,21 +1284,22 @@ void recovery(){
                     }
 
                     else if ( record.header.type == 2 ){
-                        FSM_insert( record.delete.deleted_data , record.delete.page_id , record.delete.offset  ) ; 
-                        int step = record.delete.lenght ;
-                        put_struct.header.type = 7 ; 
-                        put_struct.type = 7 ; 
+                        FSM_insert( record.record_value.delete.deleted_data , record.record_value.delete.page_id , record.record_value.delete.offset  ) ;
+                        int step = record.record_value.delete.lenght ;
+                        put_struct.header.type = 7 ;
+                        put_struct.type = 7 ;
                         put_struct.header.lenght = step ;
-                        put_struct.insert.page_id = record.delete.page_id ;
-                        put_struct.insert.offset = record.delete.offset ;
-                        put_struct.insert.lenght = step ;
-                        memcpy(put_struct.insert.inserted_data , record.delete.deleted_data , step );
+                        memcpy(put_struct.table_name , record.table_name , 64) ;
+                        put_struct.record_value.insert.page_id = record.record_value.delete.page_id ;
+                        put_struct.record_value.insert.offset = record.record_value.delete.offset ;
+                        put_struct.record_value.insert.lenght = step ;
+                        memcpy(put_struct.record_value.insert.inserted_data , record.record_value.delete.deleted_data , step );
                         int data_we_put = records_sturct_size + put_struct.header.lenght ;
                         put_struct.header.lsn = dat->lsn_num++ ;
                         put_struct.header.is_clr = 1 ;
-                        put_struct.header.undo_next_lsn = record.header.prev_lsn ; 
+                        put_struct.header.undo_next_lsn = record.header.prev_lsn ;
                         put_struct.header.undo_next_offset = record.header.prev_offset ;
-                        put_struct.header.prev_lsn = dat->running_last_lsn[slot] ; 
+                        put_struct.header.prev_lsn = dat->running_last_lsn[slot] ;
                         put_struct.header.prev_offset = dat->previous_offset[slot] ;
                         put_struct.crc = crc32c((char *)&put_struct , 4 , data_we_put - 4);
                         declration = write_record(file_num , seg_str.size , put_struct ) ;
@@ -1258,7 +1307,7 @@ void recovery(){
                             close(file_num) ;
                             return  ;
                         }
-                        dat->previous_offset[slot] = seg_str.size + seg_num * max_size_for_data ;
+                        dat->previous_offset[slot] = (long long)seg_num * default_segment_size + seg_str.size ;
                         seg_str.size = seg_str.size + data_we_put ;
                         dat->offset[seg_num] = seg_str.size ;
                         dat->last_lsn_in_segment[seg_num] = put_struct.header.lsn ;
@@ -1275,23 +1324,25 @@ void recovery(){
                     }
 
                     else if ( record.header.type == 3 ){
-                        int pre_len = record.update.prev_lenght ;
-                        int cur_len = record.update.updated_lenght ;
-                        put_struct.header.type = 9 ; 
-                        put_struct.type = 9 ; 
-                        put_struct.header.lenght = pre_len + cur_len ;
-                        put_struct.update.page_id = record.update.page_id ;
-                        put_struct.update.offset = record.update.offset ;
-                        put_struct.update.prev_lenght = cur_len ;
-                        put_struct.update.updated_lenght = pre_len ;
-                        memcpy(put_struct.update.data , record.update.data + pre_len , cur_len );
-                        memcpy(put_struct.update.data + cur_len , record.update.data , pre_len );
+
+                        int pre_len = record.record_value.update.prev_lenght ;
+                        int cur_len = record.record_value.update.updated_lenght ;
+                        put_struct.header.type = 9 ;
+                        put_struct.type = 9 ;
+                        put_struct.header.lenght = pre_len + cur_len + (int)(offsetof(records_struct , record_value.update.data) - records_sturct_size) ;
+                        memcpy(put_struct.table_name , record.table_name , 64) ;
+                        put_struct.record_value.update.page_id = record.record_value.update.page_id ;
+                        put_struct.record_value.update.offset = record.record_value.update.offset ;
+                        put_struct.record_value.update.prev_lenght = cur_len ;
+                        put_struct.record_value.update.updated_lenght = pre_len ;
+                        memcpy(put_struct.record_value.update.data , record.record_value.update.data + pre_len , cur_len );
+                        memcpy(put_struct.record_value.update.data + cur_len , record.record_value.update.data , pre_len );
                         int data_we_put = records_sturct_size + put_struct.header.lenght ;
                         put_struct.header.lsn = dat->lsn_num++ ;
                         put_struct.header.is_clr = 1 ;
-                        put_struct.header.undo_next_lsn = record.header.prev_lsn ; 
+                        put_struct.header.undo_next_lsn = record.header.prev_lsn ;
                         put_struct.header.undo_next_offset = record.header.prev_offset ;
-                        put_struct.header.prev_lsn = dat->running_last_lsn[slot] ; 
+                        put_struct.header.prev_lsn = dat->running_last_lsn[slot] ;
                         put_struct.header.prev_offset = dat->previous_offset[slot] ;
                         put_struct.crc = crc32c((char *)&put_struct , 4 , data_we_put - 4);
                         declration = write_record(file_num , seg_str.size , put_struct ) ;
@@ -1299,7 +1350,7 @@ void recovery(){
                             close(file_num) ;
                             return  ;
                         }
-                        dat->previous_offset[slot] = seg_str.size + seg_num * max_size_for_data ;
+                        dat->previous_offset[slot] = (long long)seg_num * default_segment_size + seg_str.size ;
                         seg_str.size = seg_str.size + data_we_put ;
                         dat->offset[seg_num] = seg_str.size ;
                         dat->last_lsn_in_segment[seg_num] = put_struct.header.lsn ;
@@ -1315,30 +1366,23 @@ void recovery(){
                         fsync(file_num) ;
                     }
                     else if (  record.header.type == 5  ){
-                        commited = 1; 
+                        commited = 1;
                         close(file_num) ;
                         break ;
                     }
                     close(file_num) ;
-                    first = 1 ; 
-                    lsn = record.header.prev_lsn  ; 
-                    offset_of_the_prev = record.header.prev_offset ; 
+                    first = 1 ;
+                    lsn = record.header.prev_lsn  ;
+                    offset_of_the_prev = record.header.prev_offset ;
                 }
-                write_end_record(j) ; 
-                the_undo_list[j] = -1 ;  
-        } 
-        j++ ; 
-        
+                write_end_record(j) ;
+                the_undo_list[j] = -1 ;
+        }
+        j++ ;
+
     }
-    checkpoint() ; 
+    checkpoint() ;
 }
-
-
-
-
-
-
-
 
 
 

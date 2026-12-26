@@ -475,7 +475,7 @@ void put_the_chunk_in_the_list(toast_table_file_header * toast_header , int  chu
 char *toast_tables_insert(char *data ,  table_info *table) {
     toast_table_file_header *toast_header = get_toast_table_file_header(table->table_name) ;
     if (toast_header == NULL) {
-        return NULL;
+        return NULL ;
     }
     int a = 0 ;
     int size = strlen(data) ;
@@ -660,4 +660,175 @@ char *toast_tables_insert(char *data ,  table_info *table) {
     char *ans = malloc(sizeof(int));
     memcpy(ans, &chunk_id, sizeof(int));
     return ans;
+}
+
+
+
+
+int FSM_insert_blob(char *buf, float primary_key, int page_num, char *table_name) {
+    page *pg ;
+    int size = 0 ;
+    int fr = -1 ;
+    int slot_used = 0 ;
+
+    if (page_num > 0) {
+        fr = insert_page_in_frame(bp, page_num , table_name );
+        if (fr == -1) {
+            return -1 ;
+        }
+        pg = (page *)bp->frames[fr];
+        if (pg->header.page_num == 0) {
+            pg->header.page_num = page_num ;
+            pg->header.page_type = normal ;
+            pg->header.free_size = use_page_size ;
+            pg->header.normal_free_size = use_page_size ;
+            pg->header.buffer_space = (int)data_size - use_page_size ;
+            if (page_num > number_of_pages) {
+                number_of_pages = page_num ;
+            }
+        }
+        if (pg->header.page_num != (uint32_t)page_num){
+            not_in_use_get_out(0, fr, bp) ;
+            return -1 ;
+        }
+        size = strlen(buf) + sizeof(slots);
+        if (size < pg->header.free_size){
+            if (size <= pg->header.normal_free_size && pg->header.num < max_no_of_slots){
+                slot_used = pg->header.num ;
+                memcpy(pg->data + pg->header.current_offset , buf , size - sizeof(slots));
+                pg->header.free_size = pg->header.free_size - size ;
+                pg->header.normal_free_size = pg->header.normal_free_size - size ;
+                pg->slot[pg->header.num].size = size - sizeof(slots);
+                pg->slot[pg->header.num].offset = pg->header.current_offset;
+                pg->slot[pg->header.num].pk = primary_key;
+                pg->header.current_offset += size - sizeof(slots);
+                int bit_pos = 7 - (pg->header.num % 8);
+                pg->header.dead_slots[pg->header.num / 8] |= (1 << bit_pos);
+                pg->header.num++;
+                pg->header.page_type = normal;
+            }
+            else {
+                int i = 0;
+                int k = 0;
+                int where_to_put = -1;
+                int temp_slot_num = pg->header.num / 8;
+                uint8_t temp = 0;
+                while (i <= temp_slot_num) {
+                    temp = pg->header.dead_slots[i];
+                    for (int j = 7; j >= 0; j--) {
+                        int slot_idx = (i * 8) + (7 - j);
+                        if (slot_idx >= pg->header.num) {
+                            break ;
+                        }
+                        int bit = (temp >> j) & 1;
+                        if (bit == 0 && (int)(size - sizeof(slots)) <= pg->slot[slot_idx].size) {
+                            where_to_put = slot_idx ;
+                            k = i ;
+                            break ;
+                        }
+                    }
+                    if (where_to_put != -1) {
+                        break;
+                    }
+                    i++;
+                }
+                if (where_to_put != -1) {
+                    slot_used = where_to_put ;
+                    pg->header.free_size = pg->header.free_size + pg->slot[where_to_put].size - (size - sizeof(slots));
+                    pg->slot[where_to_put].size = size - sizeof(slots);
+                    pg->slot[where_to_put].pk = primary_key;
+                    memcpy(pg->data + pg->slot[where_to_put].offset, buf, size - sizeof(slots)) ;
+
+                    int bit_pos = 7 - (where_to_put % 8);
+                    temp |= (1 << bit_pos);
+                    pg->header.dead_slots[k] = temp;
+                    pg->header.page_type = normal;
+                }
+                else {
+                    if (pg->header.num >= max_no_of_slots) {
+                        not_in_use_get_out(0, fr, bp);
+                        return -1;
+                    }
+                    slot_used = pg->header.num ;
+                    int a = 0;
+                    int temp_pointer = 0;
+                    while (a < pg->header.num) {
+                        int first = a / 8;
+                        int second = 7 - (a % 8);
+                        if (((pg->header.dead_slots[first] >> second) & 1) == 1){
+                            if (pg->slot[a].offset != temp_pointer) {
+                                memmove(pg->data + temp_pointer , pg->data + pg->slot[a].offset , pg->slot[a].size) ;
+                                pg->slot[a].offset = temp_pointer ;
+                            }
+                            temp_pointer = temp_pointer + pg->slot[a].size;
+                            a++;
+                        }
+                        else {
+                            pg->slot[a].offset = temp_pointer ;
+                            pg->slot[a].size = 0 ;
+                            a++;
+                        }
+                    }
+                    pg->header.current_offset = temp_pointer;
+                    pg->header.normal_free_size = pg->header.free_size;
+                    memcpy(pg->data + pg->header.current_offset , buf , size - sizeof(slots));
+                    pg->slot[pg->header.num].size = size - sizeof(slots);
+                    pg->slot[pg->header.num].offset = pg->header.current_offset;
+                    pg->slot[pg->header.num].pk = primary_key;
+                    pg->header.current_offset += size - sizeof(slots);
+                    pg->header.free_size = pg->header.free_size - size;
+                    pg->header.normal_free_size = pg->header.normal_free_size - size;
+                    pg->header.dead_slots[pg->header.num / 8] |= (1 << (7 - (pg->header.num % 8)));
+                    pg->header.num++;
+                    pg->header.page_type = normal;
+                }
+            }
+        }
+        else {
+            not_in_use_get_out(0, fr, bp);
+            return -1 ;
+        }
+    }
+    else {
+        size = strlen(buf) ;
+        if (size + sizeof(slots) > use_page_size) {
+            return -1 ;
+        }
+        pg = calloc(1 , sizeof(page)) ;
+        if (pg == NULL) {
+            return -1;
+        }
+        number_of_pages++ ;
+        pg->header.page_num = number_of_pages ;
+        pg->header.page_type = normal ;
+        pg->header.num = 0 ;
+        pg->header.toast_table_num = 0  ;
+
+        pg->header.current_offset = 0  ;
+        pg->slot[pg->header.num].offset = 0 ;
+        pg->slot[pg->header.num].size = size ;
+        pg->slot[pg->header.num].pk = primary_key ;
+        memcpy(pg->data , buf , size );
+        pg->header.current_offset = size ;
+        pg->header.dead_slots[0] |= (1 << 7);
+        pg->header.free_size = use_page_size - (size + sizeof(slots)) ;
+        pg->header.normal_free_size = use_page_size - (size + sizeof(slots)) ;
+        pg->header.num++ ;
+        pg->header.buffer_space = (int)data_size - use_page_size ;
+    }
+    int pnum = pg->header.page_num ;
+    if (fr == -1){
+        write_page_to_file(pg, pnum * PAGE_SIZE , table_name ) ;
+        fr = insert_page_in_frame(bp, pnum , table_name ) ;
+        if (fr == -1){
+            free(pg) ;
+            return -1;
+        }
+        memcpy(bp->frames[fr], pg, PAGE_SIZE) ;
+        free(pg) ;
+    }
+
+    tree_func_for_insert(get_root(table_name), (int)primary_key, buf, pnum, pnum * PAGE_SIZE, slot_used);
+    not_in_use_get_out(1, fr, bp);
+    return pnum ;
 }
