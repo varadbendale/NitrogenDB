@@ -1020,7 +1020,6 @@ void checkpoint(){
     dat->checkpoint_running = 0 ;
 }
 
-
 void recovery(){
     control_struct  control ; 
     memset(&control , 0 , sizeof(control_struct)) ;
@@ -1138,13 +1137,41 @@ void recovery(){
                 }
             }
         }
+        else if (record.type == 2 && record.header.lsn >= redo_lsn && record.table_name[0] != '\0') {
+            FSM_delete_redo(record.record_value.delete.page_id ,  record.record_value.delete.offset , record.table_name);
+            continue;
+        }
+        
+        else if (record.type == 3) {
+            int page_id = record.record_value.update.page_id;
+            int pk = record.record_value.update.offset ; 
+            int old_len = record.record_value.update.prev_lenght;
+            int new_len = record.record_value.update.updated_lenght;
 
-        else if (record.type == 2 || record.type == 8 ){
-            // delete stuff. ; 
+            if (new_len > 0 && new_len <= max_size_for_data) {
+                char blob[max_size_for_data + 1];
+                memcpy(blob, record.record_value.update.data + old_len, new_len) ; 
+                blob[new_len] = '\0';
+
+                int same = 0;
+                int slot = find_row(record.table_name, page_id, pk);
+                if (slot != -1) {
+                    int fr = insert_page_in_frame(bp, page_id, record.table_name);
+                    if (fr != -1) {
+                        page *pg = (page *)bp->frames[fr];
+                        same = pg->slot[slot].size == new_len &&
+                            memcmp(pg->data + pg->slot[slot].offset, blob, new_len) == 0;
+                        not_in_use_get_out(0, fr, bp);
+                    }
+                }
+
+                if (!same) {
+                    FSM_delete_redo(page_id, pk, record.table_name);  
+                    FSM_insert_blob(blob, (float)pk, page_id, record.table_name);  
+                }
+            }
         }
-        else if (record.type == 3 || record.type == 9){
-            // update stuff  ;  
-        }
+
         else if (record.type == 5 ){
             just_in_case = 1 ; 
             the_undo_list[ record.header.transaction % 256 ]  = -1  ; 
@@ -1383,6 +1410,7 @@ void recovery(){
     }
     checkpoint() ;
 }
+
 
 
 
