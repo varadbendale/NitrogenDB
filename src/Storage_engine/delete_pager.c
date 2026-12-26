@@ -136,3 +136,42 @@ int FSM_delete(int page_num, int slot_num, table_info *table ) {
     not_in_use_get_out(1 , delete_frame , bp) ;
     return page_num;
 }
+
+
+int FSM_delete_redo(int page_num, int pk, char *table_name) {
+    int delete_frame = insert_page_in_frame(bp, page_num, table_name);
+    if (delete_frame == -1) {
+        return -1 ;
+    }
+    page *pg = (page *)bp->frames[delete_frame] ;
+    if (pg->header.page_num != (uint32_t)page_num ) {
+        not_in_use_get_out(0 , delete_frame , bp ) ;
+        return -1;
+    }
+    int slot_num = 0 ;
+    int bit_pos = 7 ;
+    while (slot_num < pg->header.num) {
+        bit_pos = 7 - (slot_num % 8) ;
+        if (((pg->header.dead_slots[slot_num / 8] >> bit_pos) & 1) == 1 &&
+            (int)pg->slot[slot_num].pk == pk) {
+            break ;
+        }
+        slot_num++ ;
+    }
+    int found  = 0 ; 
+    if ( slot_num < pg->header.num ){
+        found = 1 ; 
+    }
+
+    if (found == 1 ) {
+        memset(pg->data + pg->slot[slot_num].offset, 0, pg->slot[slot_num].size);
+        pg->header.dead_slots[slot_num / 8] = pg->header.dead_slots[slot_num / 8] &  ~(1 << bit_pos) ;
+        pg->header.free_size = pg->header.free_size + pg->slot[slot_num].size ;
+    }
+    not_in_use_get_out(found , delete_frame , bp) ;
+
+    if (in_tree(get_root(table_name), pk)) {
+        update_list(table_name, delete_the_thing(get_root(table_name), pk));
+    }
+    return page_num;
+}
